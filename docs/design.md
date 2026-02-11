@@ -6,165 +6,237 @@
 
 ## What Are We Building?
 
-An AI eval and flywheel system that:
-1. Runs an agent against test cases
-2. Scores outputs (deterministic + LLM-as-judge)
-3. Identifies failure patterns
-4. Generates improved prompts and training data from failures
-5. Loops — the flywheel spins
+A **personalized AI/ML news curator** with a public reading list and private ranking system, powered by an AI flywheel that learns your taste over time — and eventually fine-tunes a relevance model on your preferences.
 
-The goal is **learning by building**: understand evals, reward signals, prompt optimization, and eventually fine-tuning — all through a real, working system.
+### The Product
 
-## Why This Matters
+**Public side** (anyone can view):
+- Curated feed of AI/ML/tech articles, papers, and threads
+- Organized by topic and day
+- "What Alex is reading" — a public tech radar
 
-Most AI teams plateau because they iterate on prompts without measuring quality. Evals unlock superpowers for free (Hamel Husain's insight):
-- You get **fine-tuning data** from production traces
-- You get **regression testing** from eval suites
-- You get **prompt optimization** from scored experiments
-- You get **monitoring** from online scoring
+**Private side** (authenticated, just Alex):
+- Rate articles on multiple dimensions (novelty, depth match, actionability)
+- Tag topics, add notes
+- "Tell me more" → deeper summaries or related links
+- "I've graduated from this topic" → adjusts expertise model
+- Flag "already knew this" vs "genuinely new"
 
-The same scorers work offline and online — this is what makes the flywheel spin.
+### The Flywheel
 
-## The Agent: Merchant Support Bot
+1. System pulls from sources (RSS, HN, arxiv, Twitter/X, newsletters, blogs)
+2. Model scores relevance + generates summaries
+3. Alex sees curated list in PWA, rates and tags articles
+4. Feedback trains the relevance model (prompt-based → fine-tuned)
+5. Summaries that miss the point get corrected → summarization improves
+6. Model detects concept drift as Alex's interests evolve
+7. Periodic retraining with time-weighted preference data
+8. Repeat — the flywheel spins
 
-We need a concrete agent task to build the flywheel around. A **merchant support agent** for e-commerce is ideal because:
+## Why This Matters (Learning Goals)
 
-- **Bounded scope** — clear request types (order status, returns, product Qs)
-- **Mixed evaluation** — some things are deterministic (did it look up the right order?), some are subjective (was the tone good?)
-- **Tool use** — needs to call APIs (order DB, product catalog)
-- **Relevant to Sidekick** — directly maps to Alex's work at Shopify
-- **Progressive complexity** — start simple, add layers
-
-### Agent Capabilities (Progressive)
-
-| Phase | Capability | Complexity |
-|-------|-----------|------------|
-| 1 | Single-turn order status lookup | Low |
-| 2 | Multi-turn conversation with follow-ups | Medium |
-| 3 | Returns/refunds with policy compliance | Medium |
-| 4 | Escalation detection and handoff | High |
+This project teaches us:
+- **Evals** — scoring relevance, summary quality, curation accuracy
+- **Flywheel mechanics** — feedback loops, dataset growth, continuous improvement
+- **Fine-tuning** — training a model on personal preference data
+- **Concept drift** — handling evolving taste over time (time decay, retraining)
+- **Recommendation systems** — relevance scoring, multi-dimensional preferences
+- **Full-stack AI product** — from ML backend to user-facing PWA
 
 ## Architecture
 
 ```
-┌─────────────────────────────────────────────┐
-│              EVAL SUITE                      │
-│  ┌───────────┐ ┌─────────────┐ ┌─────────┐ │
-│  │ Heuristic │ │ LLM-as-Judge│ │ Human   │ │
-│  │ Scorers   │ │ Scorers     │ │ Review  │ │
-│  └───────────┘ └─────────────┘ └─────────┘ │
-└──────────────────────┬──────────────────────┘
-                       │
-       ┌───────────────┼───────────────┐
-       ▼               ▼               ▼
-┌────────────┐  ┌────────────┐  ┌────────────┐
-│  Offline   │  │  Online    │  │  CI/CD     │
-│  Experiments│  │  Monitoring│  │  Gates     │
-└────────────┘  └────────────┘  └────────────┘
-       │               │               │
-       └───────────────┼───────────────┘
-                       ▼
-            ┌────────────────────┐
-            │   Results Store    │
-            └─────────┬──────────┘
-                      ▼
-            ┌────────────────────┐
-            │  Flywheel Engine   │
-            │  • Failure mining  │
-            │  • Dataset growth  │
-            │  • Prompt optim.   │
-            │  • Fine-tune data  │
-            └────────────────────┘
+┌─────────────────────────────────────────────────┐
+│                 DATA SOURCES                     │
+│  RSS · HN · arxiv · Twitter/X · Newsletters     │
+└────────────────────┬────────────────────────────┘
+                     ▼
+┌─────────────────────────────────────────────────┐
+│              INGESTION PIPELINE                  │
+│  Fetch → Dedupe → Extract → Store               │
+└────────────────────┬────────────────────────────┘
+                     ▼
+┌─────────────────────────────────────────────────┐
+│              CURATION ENGINE                     │
+│  Relevance scoring · Summarization · Tagging    │
+│  (starts prompt-based, graduates to fine-tuned) │
+└────────────────────┬────────────────────────────┘
+                     ▼
+┌─────────────────────────────────────────────────┐
+│                    PWA                           │
+│  Public feed · Private ranking · Feedback UI    │
+└────────────────────┬────────────────────────────┘
+                     ▼
+┌─────────────────────────────────────────────────┐
+│              FLYWHEEL ENGINE                     │
+│  Collect ratings → Eval curation quality →      │
+│  Detect concept drift → Retrain/fine-tune →     │
+│  Update relevance model                         │
+└─────────────────────────────────────────────────┘
 ```
 
 ### Core Loop
 
-1. **Run** — Execute agent against test cases (or production traffic)
-2. **Evaluate** — Score with heuristic + LLM-as-judge scorers
-3. **Analyze** — Identify failure patterns, cluster low-scoring traces
-4. **Improve** — Generate prompt variants, add failure cases to dataset
-5. **Repeat**
+1. **Ingest** — Pull articles from sources on a schedule
+2. **Curate** — Score relevance, generate summaries, tag topics
+3. **Present** — Show curated feed in PWA
+4. **Collect** — Alex rates, tags, provides feedback
+5. **Evaluate** — Score curation quality (did Alex agree with the rankings?)
+6. **Improve** — Update relevance model from feedback data
+7. **Repeat**
 
 ## Eval Strategy
 
-### Three Levels (Hamel Husain's framework)
+### What We're Evaluating
 
-**Level 1: Unit Tests** — fast, deterministic, run on every commit
-- JSON schema validation (did the agent return valid structured output?)
-- Tool call correctness (did it call the right tool with right args?)
-- String matching (does the response contain the order number?)
-- No hallucination checks (did it invent data not in the DB?)
+| Dimension | What it measures | Scorer type |
+|-----------|-----------------|-------------|
+| Relevance accuracy | Did the model correctly predict what Alex finds interesting? | Heuristic (rating vs prediction) |
+| Summary quality | Does the summary capture what matters? | LLM-as-judge |
+| Novelty detection | Did it correctly identify "new to Alex" vs "already known"? | Heuristic (feedback signal) |
+| Topic classification | Are articles tagged correctly? | Heuristic + LLM |
+| Depth matching | Is the content at the right level for Alex's current expertise? | LLM-as-judge + user feedback |
+| Concept drift | Is the model's understanding of Alex's interests still current? | Drift detection (prediction accuracy over time) |
 
-**Level 2: LLM-as-Judge** — slower, run on PR/nightly
-- Helpfulness (is the response actually useful?)
-- Tone & empathy (professional, merchant-friendly?)
-- Policy compliance (follows return policy correctly?)
-- Completeness (addressed all parts of the question?)
+### Three Levels
 
-**Level 3: Human Review** — periodic, calibrates automated scoring
-- Sample production traces
-- Compare human scores vs automated scores
-- Identify blind spots in automated eval
+**Level 1: Heuristic** (every curation cycle)
+- Prediction vs actual rating correlation
+- Topic tag accuracy
+- Deduplication quality
+- Source coverage balance
 
-### Scoring Dimensions for Merchant Agent
+**Level 2: LLM-as-Judge** (daily/weekly)
+- Summary quality scoring
+- Depth appropriateness
+- Are we surfacing diverse perspectives?
 
-| Dimension | Type | What it measures |
-|-----------|------|-----------------|
-| Tool call accuracy | Heuristic | Right tool, right arguments |
-| Factual accuracy | Heuristic | Response matches mock DB |
-| No hallucination | Heuristic + LLM | Didn't invent tracking numbers/dates |
-| Policy compliance | LLM-judge | Follows return/refund policy |
-| Tone & empathy | LLM-judge | Professional, merchant-friendly |
-| Completeness | LLM-judge | Addressed the full question |
-| Conciseness | LLM-judge | Not overly verbose |
+**Level 3: User Feedback** (continuous)
+- Alex's explicit ratings ARE the ground truth
+- Time-weighted — recent ratings matter more
+- Multi-dimensional: novelty, depth match, actionability
+
+## Feedback Dimensions
+
+Instead of binary thumbs up/down, rate on:
+
+| Dimension | Scale | What it teaches the model |
+|-----------|-------|--------------------------|
+| **Novelty** | 1-5 | "Did I learn something new?" → calibrates to Alex's knowledge |
+| **Depth match** | Too shallow / Just right / Too deep | Current expertise level per topic |
+| **Actionable** | Yes / No | "Can I use this at work?" → practical vs theoretical preference |
+| **Quality** | 1-5 | Writing/research quality independent of topic |
+
+Plus:
+- **"Graduated" button** — "I know this topic well now, show me advanced stuff"
+- **Topic tags** — manual corrections improve classifier
+- **Notes** — free-form context for future training
+
+## The Path to Fine-Tuning
+
+### Phase 1: Prompt-Based (Week 1-4)
+- Relevance scoring via Claude with a detailed system prompt
+- Prompt includes Alex's stated interests and past ratings as context
+- This is our baseline — how good can prompting alone get?
+
+### Phase 2: Preference Dataset (Week 4-8)
+- Accumulate 200+ rated articles with multi-dimensional feedback
+- Analyze patterns: what topics, sources, writing styles score highest?
+- Use this data to improve prompts (data-driven prompt engineering)
+
+### Phase 3: Fine-Tuning (Month 2-3)
+- Train a relevance scoring model on Alex's preference data
+- Compare fine-tuned vs prompt-based: does it actually improve?
+- Handle concept drift: time-weighted training, periodic retraining
+- This is where we learn fine-tuning mechanics hands-on
+
+### Phase 4: Continuous Learning (Month 3+)
+- Automated retraining pipeline
+- Concept drift detection and alerts
+- A/B test fine-tuned vs base model on live curation
+- Export learnings: what worked, what didn't, what we'd do differently
 
 ## Tech Stack
 
 | Layer | Tool | Why |
 |-------|------|-----|
-| Language | TypeScript | Alex's strength, great for full-stack |
-| LLM Provider | Anthropic Claude | Best reasoning, great TS SDK |
-| Eval Framework | Braintrust | TS-first, unified offline/online scorers |
-| Prompt Testing | Promptfoo | Fast local iteration, matrix comparison |
+| Frontend | Next.js (PWA) | Alex's wheelhouse, SSR + API routes |
+| Auth | NextAuth.js + GitHub OAuth | Simple, gates private features to Alex |
+| Database | Neon (Postgres) + Drizzle ORM | Serverless, free tier, great DX |
+| LLM | Anthropic Claude | Best reasoning, TypeScript SDK |
+| Eval | Braintrust + Promptfoo | TS-first eval framework |
 | Schema | Zod | Structured output validation |
-| Test Runner | Vitest | Fast, TS-native, CI/CD friendly |
-| Package Manager | pnpm | Fast, efficient |
+| Testing | Vitest | Fast, TS-native |
+| Hosting | Vercel (likely) | Natural fit for Next.js |
 
-### Why Braintrust + Promptfoo?
+## Data Model (Draft)
 
-They're complementary:
-- **Braintrust** = platform for scoring, logging, experiments, production monitoring
-- **Promptfoo** = CLI for rapid local prompt comparison and red-teaming
-- Both are TypeScript-native, both are practical
+```
+articles
+  id, url, title, source, author, published_at
+  raw_content, summary, topics[]
+  relevance_score, model_version
+  created_at
+
+ratings (Alex's feedback)
+  id, article_id, user_id
+  novelty (1-5), depth_match (shallow/right/deep)
+  actionable (bool), quality (1-5)
+  notes, graduated_topic?
+  created_at
+
+sources
+  id, name, type (rss/api/scrape), url, config
+  enabled, last_fetched_at
+
+eval_runs
+  id, run_at, model_version, prompt_version
+  prediction_accuracy, summary_quality_avg
+  drift_score, metadata
+```
+
+## Content Sources (Starting Set)
+
+| Source | Type | What it covers |
+|--------|------|---------------|
+| Hacker News (top/best) | API | General tech, AI discourse |
+| arxiv (cs.AI, cs.CL, cs.LG) | RSS/API | Research papers |
+| AI-focused blogs (Anthropic, OpenAI, DeepMind) | RSS | Company research |
+| Hugging Face blog | RSS | Open-source ML |
+| Simon Willison's blog | RSS | Practical AI/LLM |
+| The Batch (Andrew Ng) | Newsletter/RSS | Weekly AI summary |
+| r/MachineLearning, r/LocalLLaMA | Reddit API | Community discourse |
+| Twitter/X lists (AI researchers) | API/scrape | Breaking news, hot takes |
+
+This is a starting set — we'll tune based on what actually surfaces good content.
 
 ## Project Structure
 
 ```
 ai-flywheel/
 ├── src/
-│   ├── agent/           # The merchant support agent
-│   │   ├── agent.ts     # Agent logic
-│   │   ├── tools.ts     # Tool definitions (order lookup, etc.)
-│   │   └── prompts.ts   # Prompt templates (versioned)
-│   ├── eval/            # Eval framework
-│   │   ├── scorers/     # Scoring functions
-│   │   │   ├── heuristic.ts
-│   │   │   └── llm-judge.ts
-│   │   ├── datasets/    # Test cases (JSONL)
-│   │   └── runner.ts    # Eval orchestrator
-│   ├── flywheel/        # Flywheel engine
-│   │   ├── failure-mining.ts
-│   │   ├── prompt-optimizer.ts
-│   │   └── dataset-curator.ts
-│   └── mock/            # Mock merchant data
-│       ├── orders.ts
-│       ├── products.ts
-│       └── policies.ts
+│   ├── app/                 # Next.js app router
+│   │   ├── page.tsx         # Public feed
+│   │   ├── rate/            # Private rating UI
+│   │   └── api/             # API routes
+│   ├── lib/
+│   │   ├── ingestion/       # Source fetchers, dedup, extraction
+│   │   ├── curation/        # Relevance scoring, summarization
+│   │   ├── eval/            # Eval framework
+│   │   │   ├── scorers/
+│   │   │   └── runner.ts
+│   │   ├── flywheel/        # Improvement engine
+│   │   │   ├── drift.ts
+│   │   │   ├── retrain.ts
+│   │   │   └── dataset.ts
+│   │   └── db/              # Drizzle schema + queries
+│   ├── components/          # React components
+│   └── config/              # Sources, prompts, settings
 ├── docs/
-│   └── design.md        # This document
+│   └── design.md
 ├── research/
 │   └── eval-flywheel-research.md
-├── promptfoo/           # Promptfoo configs
+├── drizzle/                 # Migrations
 ├── package.json
 ├── tsconfig.json
 └── vitest.config.ts
@@ -172,41 +244,44 @@ ai-flywheel/
 
 ## Implementation Plan
 
-### Phase 1: Foundation (Week 1)
-- [ ] Project setup (TS, pnpm, Vitest, Anthropic SDK)
-- [ ] Mock merchant data (orders, products, policies)
-- [ ] Basic agent: single-turn order status lookup
-- [ ] 10 eval cases with heuristic scorers
-- [ ] First eval run — establish baseline scores
+### Phase 1: Foundation (Week 1-2)
+- [ ] Next.js project setup (pnpm, Drizzle, Neon, NextAuth)
+- [ ] Data model + migrations
+- [ ] Ingestion pipeline: 3-4 sources (HN, arxiv, 1-2 blogs)
+- [ ] Basic relevance scoring via Claude (prompt-based)
+- [ ] Summarization pipeline
+- [ ] Public feed UI (read-only)
+- [ ] Auth + private rating UI
 
-### Phase 2: Eval Depth (Week 2)
-- [ ] Add LLM-as-judge scorers (tone, helpfulness, policy)
-- [ ] Expand to 50+ eval cases across scenarios
-- [ ] Braintrust integration for experiment tracking
-- [ ] Promptfoo config for prompt A/B testing
-- [ ] GitHub Actions: eval on every PR
+### Phase 2: Eval Layer (Week 3-4)
+- [ ] Heuristic scorers (prediction vs rating accuracy)
+- [ ] LLM-as-judge for summary quality
+- [ ] Eval runner + Braintrust integration
+- [ ] Dashboard or report showing curation quality over time
+- [ ] Promptfoo config for comparing prompt strategies
 
-### Phase 3: Flywheel (Week 3-4)
-- [ ] Trace logging (every agent interaction)
-- [ ] Failure mining: identify low-scoring patterns
-- [ ] Auto-generate new eval cases from failures
-- [ ] Prompt optimization loop: generate variants → eval → select best
-- [ ] Dashboard or report for eval trends
+### Phase 3: Flywheel (Week 5-8)
+- [ ] Preference dataset accumulation (200+ rated articles)
+- [ ] Data-driven prompt improvements from rating patterns
+- [ ] Concept drift detection
+- [ ] "Graduated" topic feature
+- [ ] More sources, better dedup
 
-### Phase 4: Advanced (Month 2+)
-- [ ] Multi-turn conversation eval
-- [ ] Agent trajectory evaluation (did it take good steps?)
-- [ ] Fine-tuning data export from high/low-scoring traces
-- [ ] DSPy-style automated prompt optimization
-- [ ] Online monitoring (simulated production)
+### Phase 4: Fine-Tuning (Month 2-3)
+- [ ] Export preference data as training dataset
+- [ ] Fine-tune relevance model (provider TBD — OpenAI, Anthropic, or open-source)
+- [ ] A/B test fine-tuned vs prompt-based
+- [ ] Automated retraining pipeline
+- [ ] Write up learnings
 
 ## Open Questions
 
-1. **Braintrust free tier** — is it sufficient, or do we self-host the scoring?
-2. **Which Claude model?** — Sonnet for the agent, Opus for the judge? Or same model?
-3. **Dataset format** — JSONL (Promptfoo/OpenAI style) or Braintrust's format?
-4. **How realistic should the mock data be?** — Simple hardcoded, or generated?
-5. **Do we want a web UI** for reviewing eval results, or CLI-only to start?
+1. **Fine-tuning provider** — OpenAI's fine-tuning API is most accessible, but do we want to try open-source (Llama, Mistral) for more control? Or wait for Anthropic fine-tuning?
+2. **Hosting** — Vercel for the PWA, but where do we run the ingestion/curation pipeline? Vercel cron? Separate worker?
+3. **How often to curate?** — Daily digest? Real-time as articles come in? Both?
+4. **Twitter/X access** — API is expensive. Scrape? Use Nitter? Skip initially?
+5. **PWA features** — offline reading? push notifications for must-read articles?
+6. **Public identity** — is this "Alex's AI/ML reading list" or something more branded?
 
 ## References
 
